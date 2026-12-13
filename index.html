@@ -1,0 +1,1231 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AALB Live Demo — Attack-Aware Load Balancing for DDoS-Resilient Fog Networks</title>
+<meta name="description" content="Interactive replay of an attack-aware load balancer for DDoS-resilient fog networks. Watch legitimate and attack traffic flow through firewall, rate-filter and load-balancer chains as the security profile switches between K0, K1 and K2, and compare it with round-robin, least-connection and fixed-profile baselines using measured simulation results.">
+<meta property="og:title" content="AALB Live Demo — Attack-Aware Load Balancing">
+<meta property="og:description" content="Interactive replay of our DDoS-resilient fog load balancer: live security-profile switching and a 4-way comparison with round-robin, least-connection and fixed-profile baselines.">
+<meta property="og:type" content="website">
+<meta property="og:url" content="https://harry7470.github.io/net740-load-balancer/">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;600&display=swap">
+
+<style>
+:root{
+  --bg:#080c10;--surface:#0d1117;--surface2:#161b22;--surface3:#1f2937;
+  --border:#21262d;--border2:#30363d;
+  --fg:#e6edf3;--fg2:#8b949e;--fg3:#484f58;
+  --accent:#4493f8;--green:#3fb950;--yellow:#d29922;--orange:#e3663a;--red:#f85149;--purple:#bc8cff;
+  --k0:#3fb950;--k1:#d29922;--k2:#f85149;
+  color-scheme:dark;
+}
+@media(prefers-color-scheme:light){:root:not([data-theme="dark"]){
+  --bg:#f6f8fa;--surface:#fff;--surface2:#f0f3f6;--surface3:#e8ecf0;
+  --border:#d0d7de;--border2:#c6cdd5;
+  --fg:#1f2328;--fg2:#57606a;--fg3:#9ca3af;
+  --accent:#0969da;--green:#1a7f37;--yellow:#9a6700;--orange:#d1570e;
+  --red:#cf222e;--purple:#8250df;
+  --k0:#1a7f37;--k1:#9a6700;--k2:#cf222e;
+  color-scheme:light;
+}}
+:root[data-theme="light"]{
+  --bg:#f6f8fa;--surface:#fff;--surface2:#f0f3f6;--surface3:#e8ecf0;
+  --border:#d0d7de;--border2:#c6cdd5;
+  --fg:#1f2328;--fg2:#57606a;--fg3:#9ca3af;
+  --accent:#0969da;--green:#1a7f37;--yellow:#9a6700;--orange:#d1570e;
+  --red:#cf222e;--purple:#8250df;
+  --k0:#1a7f37;--k1:#9a6700;--k2:#cf222e;
+  color-scheme:light;
+}
+*,*::before,*::after{box-sizing:border-box;margin:0;padding:0;}
+html,body{height:100%;background:var(--bg);color:var(--fg);font-family:'Inter',system-ui,sans-serif;font-size:13px;overflow:hidden;}
+
+/* ── App shell ── */
+#app{display:grid;grid-template-rows:48px 1fr 56px;height:100%;}
+
+/* ── Header ── */
+#hdr{
+  display:flex;align-items:center;gap:12px;padding:0 16px;
+  background:var(--surface);border-bottom:1px solid var(--border);z-index:10;
+}
+#hdr h1{font-size:13px;font-weight:800;letter-spacing:.02em;white-space:nowrap;}
+#hdr h1 em{color:var(--accent);font-style:normal;}
+.hdr-sep{width:1px;height:20px;background:var(--border);flex-shrink:0;}
+#hdr-time{font-family:'JetBrains Mono',monospace;font-size:11px;color:var(--fg2);white-space:nowrap;}
+#attack-phase{
+  flex:1;text-align:center;font-size:11px;font-weight:700;
+  font-family:'JetBrains Mono',monospace;letter-spacing:.05em;
+  color:var(--red);opacity:0;transition:opacity .4s;
+}
+.hdr-right{display:flex;align-items:center;gap:8px;margin-left:auto;}
+.btn{
+  padding:4px 12px;border-radius:6px;border:1px solid var(--border2);
+  background:var(--surface2);color:var(--fg);font-size:11px;font-weight:600;
+  cursor:pointer;transition:all .15s;font-family:inherit;white-space:nowrap;
+}
+.btn:hover{background:var(--accent);border-color:var(--accent);color:#fff;}
+.btn.go{background:var(--green);border-color:var(--green);color:#fff;}
+.btn.go:hover{background:#2ea043;}
+.btn.danger{background:color-mix(in srgb,var(--red) 16%,var(--surface2));border-color:var(--red);color:var(--red);}
+.tab-btn{
+  padding:4px 12px;border-radius:6px;border:1px solid transparent;
+  background:transparent;color:var(--fg2);font-size:11px;font-weight:600;
+  cursor:pointer;font-family:inherit;white-space:nowrap;transition:all .15s;
+}
+.tab-btn.active{background:var(--surface2);border-color:var(--border2);color:var(--fg);}
+
+/* ── Mid section ── */
+#mid{overflow:hidden;height:100%;}
+.view{display:none;height:100%;}
+.view.active{display:grid;}
+
+/* ── SINGLE VIEW ── */
+#view-single{grid-template-columns:1fr 300px;}
+#canvas-wrap{position:relative;overflow:hidden;background:var(--bg);}
+#flow-canvas{width:100%;height:100%;display:block;}
+
+/* ── Side panel ── */
+#side{
+  border-left:1px solid var(--border);background:var(--surface);
+  display:flex;flex-direction:column;overflow-y:auto;padding:12px;gap:12px;
+}
+.sec-label{font-size:9.5px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3);margin-bottom:6px;}
+.metric-grid{display:grid;grid-template-columns:1fr 1fr;gap:6px;}
+.metric-tile{
+  background:var(--surface2);border:1px solid var(--border);border-radius:8px;
+  padding:8px 10px;display:flex;flex-direction:column;gap:2px;
+}
+.metric-tile .v{font-size:18px;font-weight:800;font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;line-height:1;}
+.metric-tile .l{font-size:9px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);margin-top:2px;}
+.v-delay{color:var(--accent)}.v-sr{color:var(--green)}.v-adm{color:#39d353}.v-blk{color:var(--red)}.v-thr{color:var(--yellow)}.v-drp{color:var(--orange)}.v-tot{color:var(--fg2)}
+
+/* real-data badge */
+.real-badge{
+  display:inline-flex;align-items:center;gap:4px;
+  font-size:8.5px;font-weight:700;letter-spacing:.05em;
+  color:var(--green);background:color-mix(in srgb,var(--green) 12%,var(--surface2));
+  border:1px solid color-mix(in srgb,var(--green) 30%,var(--border));
+  border-radius:4px;padding:2px 6px;margin-bottom:6px;
+}
+/* replay badge */
+.replay-badge{
+  display:inline-flex;align-items:center;gap:4px;
+  font-size:8.5px;font-weight:700;letter-spacing:.05em;
+  color:var(--accent);background:color-mix(in srgb,var(--accent) 10%,var(--surface2));
+  border:1px solid color-mix(in srgb,var(--accent) 25%,var(--border));
+  border-radius:4px;padding:2px 6px;margin-bottom:0;
+}
+/* VNF tooltip card */
+.vnf-legend{
+  background:var(--surface2);border:1px solid var(--border);border-radius:8px;
+  padding:8px 10px;display:flex;flex-direction:column;gap:5px;
+}
+.vnf-row{display:grid;grid-template-columns:56px 1fr;align-items:start;gap:6px;font-size:10px;}
+.vnf-badge{font-weight:700;font-family:'JetBrains Mono',monospace;padding:1px 5px;border-radius:3px;font-size:9px;white-space:nowrap;}
+.vnf-desc{color:var(--fg2);line-height:1.35;}
+/* K-profile legend */
+.kp-legend{display:flex;flex-direction:column;gap:4px;}
+.kp-row{display:grid;grid-template-columns:90px 1fr;align-items:start;gap:6px;font-size:10px;}
+.kp-badge{font-weight:700;font-family:'JetBrains Mono',monospace;padding:1px 5px;border-radius:3px;font-size:9px;white-space:nowrap;}
+.kp-desc{color:var(--fg2);line-height:1.35;}
+
+/* ── Node load bars ── */
+.node-load-list{display:flex;flex-direction:column;gap:5px;}
+.node-load-row{display:grid;grid-template-columns:40px 1fr 32px;align-items:center;gap:6px;}
+.node-load-row .nlabel{font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--fg2);}
+.load-track{height:6px;border-radius:3px;background:var(--surface3);overflow:hidden;border:1px solid var(--border);}
+.load-fill{height:100%;border-radius:3px;transition:width .4s ease,background .4s;}
+.node-load-row .npct{font-size:10px;font-family:'JetBrains Mono',monospace;color:var(--fg2);text-align:right;font-variant-numeric:tabular-nums;}
+
+/* ── Real-data comparison table ── */
+.cmp-table{width:100%;border-collapse:collapse;font-size:11px;}
+.cmp-table th{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.07em;color:var(--fg3);padding:4px 5px;border-bottom:1px solid var(--border);text-align:left;}
+.cmp-table td{padding:5px 5px;border-bottom:1px solid var(--border);font-variant-numeric:tabular-nums;vertical-align:middle;}
+.cmp-table tr:last-child td{border-bottom:none;}
+.row-aalb td{color:var(--fg);}
+.row-aalb td:first-child{color:var(--accent);font-weight:700;}
+.row-other td{color:var(--fg2);}
+.row-winner td:first-child{color:var(--green);font-weight:700;}
+.cmp-bar-wrap{display:flex;align-items:center;gap:4px;}
+.cmp-bar-track{flex:1;height:5px;border-radius:2px;background:var(--surface3);overflow:hidden;}
+.cmp-bar-fill{height:100%;border-radius:2px;transition:width .6s ease;}
+
+/* ── Sparkline ── */
+#spk{width:100%;display:block;}
+
+/* ── COMPARE VIEW ── */
+#view-compare{grid-template-rows:1fr 1fr;grid-template-columns:1fr 1fr;}
+.quad{
+  border:1px solid var(--border);display:flex;flex-direction:column;overflow:hidden;
+  background:var(--bg);
+}
+.quad:nth-child(2){border-left:2px solid var(--border);}
+.quad:nth-child(3){border-top:2px solid var(--border);}
+.quad:nth-child(4){border-left:2px solid var(--border);border-top:2px solid var(--border);}
+.quad-hdr{
+  display:flex;align-items:center;gap:8px;padding:5px 10px;
+  background:var(--surface);border-bottom:1px solid var(--border);flex-shrink:0;
+}
+.quad-title{font-size:11px;font-weight:700;}
+.quad-badge{
+  font-size:9px;font-weight:700;font-family:'JetBrains Mono',monospace;
+  padding:2px 7px;border-radius:10px;border:1px solid;
+}
+.quad-canvas-wrap{flex:1;position:relative;overflow:hidden;}
+.quad-canvas{width:100%;height:100%;display:block;}
+.quad-stats{
+  display:grid;grid-template-columns:repeat(4,1fr);
+  padding:4px 8px;background:var(--surface);border-top:1px solid var(--border);
+  flex-shrink:0;gap:0;
+}
+.qs-item{display:flex;flex-direction:column;align-items:center;padding:3px 0;}
+.qs-val{font-size:13px;font-weight:800;font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;line-height:1;}
+.qs-lbl{font-size:8px;text-transform:uppercase;letter-spacing:.06em;color:var(--fg3);margin-top:1px;}
+
+/* ── Scoreboard ── */
+#scoreboard{
+  position:absolute;top:6px;right:6px;z-index:20;
+  background:color-mix(in srgb,var(--surface) 92%,transparent);
+  border:1px solid var(--border);border-radius:8px;padding:6px 10px;
+  backdrop-filter:blur(6px);min-width:170px;
+}
+#scoreboard h4{font-size:9px;font-weight:700;text-transform:uppercase;letter-spacing:.1em;color:var(--fg3);margin-bottom:5px;}
+.sb-row{display:flex;align-items:center;gap:6px;padding:2px 0;font-size:10px;}
+.sb-rank{font-weight:700;color:var(--fg3);width:14px;font-variant-numeric:tabular-nums;}
+.sb-name{flex:1;font-weight:600;}
+.sb-sr{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;color:var(--fg2);}
+.sb-delay{font-family:'JetBrains Mono',monospace;font-variant-numeric:tabular-nums;color:var(--fg3);font-size:9px;}
+.sb-row.winner .sb-name{color:var(--green);}
+.sb-row.winner .sb-rank{color:var(--yellow);}
+
+/* real-data notice */
+#real-data-notice{
+  position:absolute;bottom:6px;left:6px;z-index:20;
+  background:color-mix(in srgb,var(--surface) 90%,transparent);
+  border:1px solid color-mix(in srgb,var(--green) 30%,var(--border));
+  border-radius:6px;padding:4px 8px;font-size:9px;color:var(--green);
+  font-family:'JetBrains Mono',monospace;backdrop-filter:blur(4px);
+}
+
+/* ── Bottom bar ── */
+#bar{
+  border-top:1px solid var(--border);background:var(--surface);
+  display:grid;grid-template-columns:40px 1fr 60px 30px 100px 1fr 180px;
+  align-items:center;gap:10px;padding:0 14px;overflow:hidden;
+}
+.bar-label{font-size:9px;font-weight:700;letter-spacing:.07em;text-transform:uppercase;color:var(--fg3);white-space:nowrap;}
+.eta-track{height:10px;border-radius:5px;background:var(--surface3);border:1px solid var(--border);overflow:visible;position:relative;}
+.eta-fill{height:100%;border-radius:5px;transition:width .5s ease,background .5s ease;}
+.eta-t1,.eta-t2{position:absolute;top:-2px;width:1px;height:14px;opacity:.7;}
+.eta-t1{left:30%;background:var(--yellow);}
+.eta-t2{left:60%;background:var(--red);}
+.eta-val{font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--fg2);font-variant-numeric:tabular-nums;white-space:nowrap;}
+.profile-badge{
+  display:flex;align-items:center;gap:5px;padding:3px 10px;border-radius:12px;
+  font-size:10px;font-weight:700;font-family:'JetBrains Mono',monospace;
+  border:1.5px solid;transition:border-color .3s,color .3s;
+}
+.profile-badge .dot{width:6px;height:6px;border-radius:50%;transition:background .3s;box-shadow:0 0 6px;}
+.chain-label{font-size:9px;color:var(--fg3);font-family:'JetBrains Mono',monospace;white-space:nowrap;text-align:right;}
+
+/* ── Feed ── */
+#feed-wrap{
+  border-top:1px solid var(--border);background:var(--surface);
+  position:absolute;bottom:56px;left:0;right:300px;
+  height:0;overflow:hidden;transition:height .3s;
+  display:flex;flex-direction:column;
+}
+#feed-wrap.open{height:160px;}
+#feed-hdr{
+  padding:5px 12px;font-size:9px;font-weight:700;letter-spacing:.1em;text-transform:uppercase;color:var(--fg3);
+  border-bottom:1px solid var(--border);display:flex;align-items:center;justify-content:space-between;flex-shrink:0;
+}
+#feed-list{flex:1;overflow-y:auto;font-family:'JetBrains Mono',monospace;font-size:10px;}
+.feed-row{
+  display:grid;grid-template-columns:44px 68px 56px 1fr 60px 52px;
+  align-items:center;padding:2px 12px;gap:0;
+  animation:slideIn .2s ease;border-left:2px solid transparent;
+}
+.feed-row.f-attack{border-left-color:var(--red);}
+.feed-row.f-legit{border-left-color:var(--accent);}
+.feed-row:hover{background:var(--surface2);}
+.f-id{color:var(--fg3)}.f-src{color:var(--fg2)}.f-type{font-weight:700;}
+.f-type.attack{color:var(--red)}.f-type.legit{color:var(--accent)}
+.f-fate.admitted{color:var(--green)}.f-fate.blocked{color:var(--red)}.f-fate.dropped{color:var(--orange)}
+.f-delay{color:var(--fg2);text-align:right}
+@keyframes slideIn{from{opacity:0;transform:translateX(-6px)}to{opacity:1}}
+
+/* ── Feed toggle ── */
+#feed-toggle{font-size:9.5px;color:var(--fg2);cursor:pointer;white-space:nowrap;border:none;background:none;font-family:inherit;padding:0;}
+#feed-toggle:hover{color:var(--fg);}
+
+/* ── Repo link ── */
+.repo-link{font-size:11px;font-weight:600;color:var(--fg2);text-decoration:none;white-space:nowrap;}
+.repo-link:hover{color:var(--accent);}
+
+@media(max-width:700px){
+  #view-single{grid-template-columns:1fr;}
+  #side{display:none;}
+  #view-compare{grid-template-columns:1fr;grid-template-rows:repeat(4,1fr);}
+  #bar{grid-template-columns:40px 1fr 50px 100px;}
+  html,body{overflow:auto;}
+  #app{height:auto;grid-template-rows:48px auto 56px;}
+}
+</style>
+</head>
+<body>
+
+<!-- ═══════════════════════════════════ HTML ═══════════════════════════════════ -->
+<div id="app">
+
+  <!-- HEADER -->
+  <header id="hdr">
+    <h1>AALB <em>Live Demo</em> — NET 470</h1>
+    <div class="hdr-sep"></div>
+    <div style="display:flex;gap:4px;">
+      <button class="tab-btn active" id="tab-single" onclick="switchTab('single')">AALB Demo</button>
+      <button class="tab-btn" id="tab-compare" onclick="switchTab('compare')">4-Way Comparison</button>
+    </div>
+    <div class="hdr-sep"></div>
+    <span id="hdr-time">t = 0.0 s</span>
+    <div id="attack-phase">⚠ ATTACK DETECTED</div>
+    <div class="hdr-right">
+      <a class="repo-link" href="https://github.com/harry7470/net740-load-balancer" target="_blank" rel="noopener">Code on GitHub ↗</a>
+      <select id="scen-sel" style="padding:3px 7px;border-radius:6px;border:1px solid var(--border2);background:var(--surface2);color:var(--fg);font-size:11px;font-family:inherit;">
+        <option value="demo">Auto Demo</option>
+        <option value="benign">Benign Only</option>
+        <option value="attack">Sustained Attack</option>
+      </select>
+      <select id="lam-sel" title="Legitimate arrival rate λ (req/s)" style="padding:3px 7px;border-radius:6px;border:1px solid var(--border2);background:var(--surface2);color:var(--fg);font-size:11px;font-family:inherit;">
+        <option value="100">λ = 100 req/s</option><option value="200">λ = 200 req/s</option><option value="300">λ = 300 req/s</option><option value="400">λ = 400 req/s</option><option value="500">λ = 500 req/s</option><option value="600">λ = 600 req/s</option><option value="700">λ = 700 req/s</option><option value="800">λ = 800 req/s</option><option value="900">λ = 900 req/s</option><option value="1000" selected>λ = 1000 req/s</option>
+      </select>
+      <button class="btn go" id="btn-start" onclick="simStart()">▶ Start</button>
+      <button class="btn" id="btn-pause" onclick="simPause()">⏸ Pause</button>
+      <button class="btn danger" id="btn-reset" onclick="simReset()">↺ Reset</button>
+    </div>
+  </header>
+
+  <!-- MIDDLE -->
+  <div id="mid">
+
+    <!-- ── SINGLE VIEW ── -->
+    <div id="view-single" class="view active">
+      <div id="canvas-wrap">
+        <canvas id="flow-canvas"></canvas>
+      </div>
+      <aside id="side">
+
+        <!-- Badges row -->
+        <div style="display:flex;gap:6px;flex-wrap:wrap;align-items:center;">
+          <div class="real-badge">● REAL SIMULATOR DATA</div>
+          <div class="replay-badge">⟳ SIMULATION REPLAY</div>
+        </div>
+
+        <div>
+          <div class="sec-label">Live Metrics</div>
+          <div class="metric-grid">
+            <div class="metric-tile"><div class="v v-delay" id="m-delay">—</div><div class="l">Delay (ms)</div></div>
+            <div class="metric-tile"><div class="v v-sr"    id="m-sr">—</div><div class="l">Legit Admission</div></div>
+            <div class="metric-tile"><div class="v v-adm"   id="m-adm">0</div><div class="l">✓ Admitted</div></div>
+            <div class="metric-tile"><div class="v v-blk"   id="m-blk">0</div><div class="l">✗ Blocked (atk)</div></div>
+            <div class="metric-tile"><div class="v v-thr"   id="m-thr">0</div><div class="l">⚠ Attack passed (K0)</div></div>
+            <div class="metric-tile"><div class="v v-drp"   id="m-drp">0</div><div class="l">✗ Rejected (legit)</div></div>
+          </div>
+          <div style="font-size:9px;color:var(--fg3);margin-top:5px;line-height:1.4;">
+            Replay of measured AALB results at the selected λ (load sweep, η=0.4); η(t) drives the profile switching.
+            <span style="color:var(--fg2)">Admitted = legit request placed on a fog node · Blocked = attack discarded at ingress (K1/K2) · Attack passed = malicious request admitted under K0 (no filter) · Rejected = no feasible node within CPU, memory, bandwidth and the 20 ms bound.</span>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-label">Fog Node Load <span style="font-size:8.5px;color:var(--fg3);font-weight:400;text-transform:none;letter-spacing:0;">(CPU reserved, 0–100%)</span></div>
+          <div class="node-load-list" id="node-loads"></div>
+          <div style="font-size:8.5px;color:var(--fg3);margin-top:4px;">Animated around AALB's measured mean CPU utilization at the selected λ.</div>
+        </div>
+
+        <div>
+          <div class="sec-label">Delay History</div>
+          <canvas id="spk" height="58"></canvas>
+        </div>
+
+        <!-- VNF Glossary -->
+        <div>
+          <div class="sec-label">VNF Chain Components</div>
+          <div class="vnf-legend">
+            <div class="vnf-row">
+              <span class="vnf-badge" style="background:color-mix(in srgb,var(--k2) 18%,var(--surface3));color:var(--k2);">FW VNF</span>
+              <span class="vnf-desc"><strong style="color:var(--fg)">Firewall</strong> — stateless packet filter. Drops known-bad sources and malformed headers. CPU: 0.20 units · Mem: 48 MB · +3 ms delay.</span>
+            </div>
+            <div class="vnf-row">
+              <span class="vnf-badge" style="background:color-mix(in srgb,var(--k1) 18%,var(--surface3));color:var(--k1);">RF VNF</span>
+              <span class="vnf-desc"><strong style="color:var(--fg)">Rate Filter</strong> — caps per-source request rates so flood traffic can't exhaust fog resources. CPU: 0.15 units · Mem: 32 MB · +2 ms delay.</span>
+            </div>
+            <div class="vnf-row">
+              <span class="vnf-badge" style="background:color-mix(in srgb,var(--k0) 18%,var(--surface3));color:var(--k0);">LB VNF</span>
+              <span class="vnf-desc"><strong style="color:var(--fg)">Load Balancer</strong> — forwards admitted requests to the service on the chosen fog node. CPU: 0.10 units · Mem: 24 MB · +1 ms delay.</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- K-profile Glossary -->
+        <div>
+          <div class="sec-label">Security Profiles (K-levels)</div>
+          <div class="kp-legend">
+            <div class="kp-row">
+              <span class="kp-badge" style="background:color-mix(in srgb,var(--k0) 18%,var(--surface3));color:var(--k0);">K0 ⟨LB⟩</span>
+              <span class="kp-desc">Low attack — LB only, lowest overhead (+1 ms). No attack filter, so malicious requests pass through. Active when η &lt; τ₁=0.30.</span>
+            </div>
+            <div class="kp-row">
+              <span class="kp-badge" style="background:color-mix(in srgb,var(--k1) 18%,var(--surface3));color:var(--k1);">K1 ⟨RF,LB⟩</span>
+              <span class="kp-desc">Moderate attack — rate filter added (+3 ms); malicious requests are discarded at ingress. Active when 0.30 ≤ η &lt; 0.60.</span>
+            </div>
+            <div class="kp-row">
+              <span class="kp-badge" style="background:color-mix(in srgb,var(--k2) 18%,var(--surface3));color:var(--k2);">K2 ⟨FW,RF,LB⟩</span>
+              <span class="kp-desc">Severe attack — full chain FW → RF → LB (+6 ms); malicious requests discarded at ingress. Active when η ≥ τ₂=0.60. Downgrades delayed by τH=10 s hysteresis.</span>
+            </div>
+          </div>
+        </div>
+
+        <div>
+          <div class="sec-label" style="display:flex;align-items:center;justify-content:space-between;">
+            <span>Simulator Results (η=0.4, λ=<span id="cmp-eta-lbl">1000</span> req/s)</span>
+          </div>
+          <table class="cmp-table" id="cmp-table">
+            <thead><tr><th>Method</th><th>Admission</th><th>Delay</th><th>CPU</th></tr></thead>
+            <tbody id="cmp-tbody"><!-- filled by JS --></tbody>
+          </table>
+          <div style="font-size:8.5px;color:var(--fg3);margin-top:4px;">
+            The baselines run one fixed chain for every request (RR-SFC and LC-SFC: K2; Original AALB: K1), which uses up fog CPU and leaves less room for legitimate users. AALB runs the lightest chain the current attack level allows. Mean of 3 runs from results/averaged_data.json.
+          </div>
+        </div>
+
+        <div>
+          <button id="feed-toggle" onclick="toggleFeed()">▼ Show Packet Feed</button>
+        </div>
+
+      </aside>
+    </div>
+
+    <!-- ── COMPARE VIEW ── -->
+    <div id="view-compare" class="view" style="position:relative;">
+
+      <!-- 4 quads -->
+      <div class="quad" id="quad-aalb">
+        <div class="quad-hdr">
+          <span class="quad-title" style="color:var(--accent)">AALB (This Project)</span>
+          <span class="quad-badge" id="qbadge-aalb" style="color:var(--k0);border-color:var(--k0);">K0 ⟨LB⟩</span>
+          <span style="margin-left:auto;font-size:9px;color:var(--green);font-weight:700;">★ ADAPTIVE</span>
+        </div>
+        <div class="quad-canvas-wrap"><canvas class="quad-canvas" id="qc-aalb"></canvas></div>
+        <div class="quad-stats">
+          <div class="qs-item"><div class="qs-val v-delay" id="qs-delay-aalb">—</div><div class="qs-lbl">Delay ms</div></div>
+          <div class="qs-item"><div class="qs-val v-sr"    id="qs-sr-aalb">—</div><div class="qs-lbl">Legit Adm</div></div>
+          <div class="qs-item"><div class="qs-val v-blk"   id="qs-blk-aalb">—</div><div class="qs-lbl">Blk%</div></div>
+          <div class="qs-item"><div class="qs-val v-drp"   id="qs-drp-aalb">—</div><div class="qs-lbl">CPU</div></div>
+        </div>
+      </div>
+
+      <div class="quad" id="quad-rr">
+        <div class="quad-hdr">
+          <span class="quad-title" style="color:var(--yellow)">RR-SFC (Round Robin)</span>
+          <span class="quad-badge" style="color:var(--yellow);border-color:var(--yellow);">Fixed K2 ⟨FW,RF,LB⟩</span>
+        </div>
+        <div class="quad-canvas-wrap"><canvas class="quad-canvas" id="qc-rr"></canvas></div>
+        <div class="quad-stats">
+          <div class="qs-item"><div class="qs-val" style="color:var(--yellow)" id="qs-delay-rr">—</div><div class="qs-lbl">Delay ms</div></div>
+          <div class="qs-item"><div class="qs-val" style="color:var(--yellow)" id="qs-sr-rr">—</div><div class="qs-lbl">Legit Adm</div></div>
+          <div class="qs-item"><div class="qs-val v-blk" id="qs-blk-rr">0%</div><div class="qs-lbl">Blk%</div></div>
+          <div class="qs-item"><div class="qs-val v-drp" id="qs-drp-rr">—</div><div class="qs-lbl">CPU</div></div>
+        </div>
+      </div>
+
+      <div class="quad" id="quad-lc">
+        <div class="quad-hdr">
+          <span class="quad-title" style="color:var(--orange)">LC-SFC (Least Connection)</span>
+          <span class="quad-badge" style="color:var(--orange);border-color:var(--orange);">Fixed K2 ⟨FW,RF,LB⟩</span>
+        </div>
+        <div class="quad-canvas-wrap"><canvas class="quad-canvas" id="qc-lc"></canvas></div>
+        <div class="quad-stats">
+          <div class="qs-item"><div class="qs-val" style="color:var(--orange)" id="qs-delay-lc">—</div><div class="qs-lbl">Delay ms</div></div>
+          <div class="qs-item"><div class="qs-val" style="color:var(--orange)" id="qs-sr-lc">—</div><div class="qs-lbl">Legit Adm</div></div>
+          <div class="qs-item"><div class="qs-val v-blk" id="qs-blk-lc">0%</div><div class="qs-lbl">Blk%</div></div>
+          <div class="qs-item"><div class="qs-val v-drp" id="qs-drp-lc">—</div><div class="qs-lbl">CPU</div></div>
+        </div>
+      </div>
+
+      <div class="quad" id="quad-orig">
+        <div class="quad-hdr">
+          <span class="quad-title" style="color:var(--purple)">Original AALB (Fixed K1)</span>
+          <span class="quad-badge" style="color:var(--purple);border-color:var(--purple);">K1 ⟨RF,LB⟩ Fixed</span>
+        </div>
+        <div class="quad-canvas-wrap"><canvas class="quad-canvas" id="qc-orig"></canvas></div>
+        <div class="quad-stats">
+          <div class="qs-item"><div class="qs-val" style="color:var(--purple)" id="qs-delay-orig">—</div><div class="qs-lbl">Delay ms</div></div>
+          <div class="qs-item"><div class="qs-val" style="color:var(--purple)" id="qs-sr-orig">—</div><div class="qs-lbl">Legit Adm</div></div>
+          <div class="qs-item"><div class="qs-val v-blk" id="qs-blk-orig">—</div><div class="qs-lbl">Blk%</div></div>
+          <div class="qs-item"><div class="qs-val v-drp" id="qs-drp-orig">—</div><div class="qs-lbl">CPU</div></div>
+        </div>
+      </div>
+
+      <!-- Scoreboard overlay -->
+      <div id="scoreboard">
+        <h4>Scoreboard · Legit Admission</h4>
+        <div id="sb-rows"><!-- filled by JS --></div>
+      </div>
+
+      <!-- Real data notice -->
+      <div id="real-data-notice">⟳ Simulation Replay · measured results from averaged_data.json (η=0.4, selected λ)</div>
+
+    </div>
+  </div>
+
+  <!-- BOTTOM BAR -->
+  <div id="bar">
+    <span class="bar-label">η(t)</span>
+    <div class="eta-track">
+      <div class="eta-fill" id="eta-fill"></div>
+      <div class="eta-t1" title="τ₁=0.30"></div>
+      <div class="eta-t2" title="τ₂=0.60"></div>
+    </div>
+    <span class="eta-val" id="eta-val">0.00</span>
+    <div class="hdr-sep"></div>
+    <div class="profile-badge" id="profile-badge" style="color:var(--k0);border-color:var(--k0);">
+      <span class="dot" style="background:var(--k0)"></span>
+      <span id="profile-lbl">K0 ⟨LB⟩</span>
+    </div>
+    <span class="chain-label" id="chain-lbl">Active chain: ⟨LB⟩</span>
+    <span id="hdr-time2" style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--fg3);text-align:right;font-variant-numeric:tabular-nums;">t = 0.0 s · Phase 1</span>
+  </div>
+</div>
+
+<!-- Floating packet feed (single view) -->
+<div id="feed-wrap">
+  <div id="feed-hdr">
+    <span>Live Packet Feed</span>
+    <span id="feed-eta-lbl" style="font-family:'JetBrains Mono',monospace;font-size:10px;color:var(--fg2);">η=0.00</span>
+    <button onclick="toggleFeed()" style="border:none;background:none;color:var(--fg3);cursor:pointer;font-size:11px;margin-left:auto;">✕</button>
+  </div>
+  <div id="feed-list"></div>
+</div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+// ── REAL SIMULATOR DATA ──────────────────────────────────────
+// Source: results/averaged_data.json — final load sweep (λ=100–1000 req/s, η=0.4, mean of 3 runs)
+// ═══════════════════════════════════════════════════════════════
+const FINAL = {
+  aalb:{"100":{adm:0.8093,delay:11.38,cpu:11.8,thr:79.7},"200":{adm:0.7921,delay:11.46,cpu:20.8,thr:157.0},"300":{adm:0.7922,delay:11.60,cpu:31.0,thr:235.0},"400":{adm:0.7925,delay:11.70,cpu:40.1,thr:315.1},"500":{adm:0.7774,delay:11.73,cpu:48.5,thr:384.8},"600":{adm:0.7535,delay:11.70,cpu:55.9,thr:449.8},"700":{adm:0.7282,delay:11.59,cpu:61.4,thr:503.7},"800":{adm:0.7091,delay:11.63,cpu:67.9,thr:562.4},"900":{adm:0.6878,delay:11.54,cpu:72.0,thr:615.4},"1000":{adm:0.6580,delay:11.52,cpu:76.6,thr:652.1}},
+  rr_sfc:{"100":{adm:0.4507,delay:18.20,cpu:14.7,thr:44.5},"200":{adm:0.4598,delay:18.20,cpu:29.6,thr:91.5},"300":{adm:0.4523,delay:18.29,cpu:43.8,thr:134.7},"400":{adm:0.4567,delay:18.54,cpu:59.1,thr:182.3},"500":{adm:0.4300,delay:19.10,cpu:69.8,thr:213.7},"600":{adm:0.3979,delay:19.78,cpu:78.3,thr:238.6},"700":{adm:0.3626,delay:20.18,cpu:82.3,thr:252.1},"800":{adm:0.3272,delay:20.73,cpu:85.8,thr:260.8},"900":{adm:0.2953,delay:21.21,cpu:87.9,thr:265.6},"1000":{adm:0.2709,delay:21.42,cpu:89.1,thr:269.9}},
+  lc_sfc:{"100":{adm:0.1735,delay:18.84,cpu:5.6,thr:17.2},"200":{adm:0.1751,delay:19.13,cpu:11.2,thr:34.8},"300":{adm:0.1944,delay:19.26,cpu:18.8,thr:58.0},"400":{adm:0.2207,delay:19.59,cpu:28.8,thr:88.1},"500":{adm:0.2274,delay:20.06,cpu:37.4,thr:112.9},"600":{adm:0.2249,delay:20.57,cpu:44.2,thr:134.9},"700":{adm:0.2175,delay:20.92,cpu:49.8,thr:151.2},"800":{adm:0.2214,delay:21.76,cpu:57.7,thr:176.5},"900":{adm:0.2181,delay:22.49,cpu:64.4,thr:196.0},"1000":{adm:0.2101,delay:22.68,cpu:69.1,thr:209.5}},
+  original_aalb:{"100":{adm:0.9573,delay:14.68,cpu:17.1,thr:94.6},"200":{adm:0.9543,delay:14.87,cpu:33.9,thr:189.8},"300":{adm:0.9467,delay:15.26,cpu:51.2,thr:282.0},"400":{adm:0.9365,delay:15.61,cpu:67.3,thr:373.8},"500":{adm:0.8743,delay:15.85,cpu:78.8,thr:434.5},"600":{adm:0.7723,delay:15.96,cpu:83.9,thr:463.1},"700":{adm:0.6827,delay:16.09,cpu:86.3,thr:474.6},"800":{adm:0.6067,delay:16.16,cpu:87.5,thr:483.5},"900":{adm:0.5422,delay:16.20,cpu:88.2,thr:487.8},"1000":{adm:0.4909,delay:16.18,cpu:88.7,thr:489.2}},
+};
+let LAMBDA='1000';
+// Measured result for a method at the selected λ. The final sweep was run at η=0.4.
+function realAt(method){const d=FINAL[method][LAMBDA];return{adm:d.adm,sr:d.adm,delay:d.delay,cpu:d.cpu,thr:d.thr};}
+function setLambda(v){LAMBDA=String(v);document.getElementById('cmp-eta-lbl').textContent=v;updateCmpTable(S.eta);updateQuadStats(S.eta);}
+document.getElementById('lam-sel').addEventListener('change',e=>setLambda(e.target.value));
+
+// ═══════════════════════════════════════════════════════════════
+// ── SIM CONSTANTS ─────────────────────────────────────────────
+const TAU1=.30,TAU2=.60,TAU_H=10.0;
+const PNAMES=['K0 ⟨LB⟩','K1 ⟨RF,LB⟩','K2 ⟨FW,RF,LB⟩'];
+const PDELAY=[1,3,6];
+const DEMO_PHASES=[
+  {t:0,  eta:0.00, phase:'Phase 1: Benign'},
+  {t:8,  eta:0.35, phase:'Phase 2: Attack starts → η=0.35 → K1'},
+  {t:18, eta:0.72, phase:'Phase 3: Intensifying → η=0.72 → K2'},
+  {t:30, eta:0.08, phase:'Phase 4: Subsides → hysteresis hold'},
+  {t:42, eta:0.00, phase:'Phase 5: τH expires → K0 ✓'},
+];
+
+// ═══════════════════════════════════════════════════════════════
+// ── STATE ─────────────────────────────────────────────────────
+let S=newState();
+function newState(){
+  return{running:false,t:0,eta:0,profile:0,hysteresis:0,
+    hysteresisActive:false,
+    admitted:0,blocked:0,throttled:0,dropped:0,total:0,
+    delayHist:[],lastPhase:-1,nodeLoad:Array(8).fill(0),
+    lastFrameTs:null,scenario:'demo'};
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── CANVASES ──────────────────────────────────────────────────
+const mainCanvas=document.getElementById('flow-canvas');
+const mainCtx=mainCanvas.getContext('2d');
+const spkEl=document.getElementById('spk');
+const spkCtx=spkEl.getContext('2d');
+const QUAD_IDS=['aalb','rr','lc','orig'];
+let quadCtx={};
+
+function initCanvases(){
+  resizeMain();
+  QUAD_IDS.forEach(id=>{
+    const c=document.getElementById('qc-'+id);
+    quadCtx[id]=c.getContext('2d');
+    resizeQuad(id);
+  });
+}
+function resizeMain(){
+  const w=mainCanvas.parentElement.clientWidth,h=mainCanvas.parentElement.clientHeight;
+  mainCanvas.width=w;mainCanvas.height=h;
+  spkEl.width=spkEl.parentElement.clientWidth;
+}
+function resizeQuad(id){
+  const c=document.getElementById('qc-'+id);
+  c.width=c.parentElement.clientWidth;
+  c.height=c.parentElement.clientHeight;
+}
+window.addEventListener('resize',()=>{
+  resizeMain();
+  QUAD_IDS.forEach(id=>resizeQuad(id));
+  drawMainScene();
+});
+
+// ═══════════════════════════════════════════════════════════════
+// ── CSS VAR HELPER ────────────────────────────────────────────
+function cv(n){return getComputedStyle(document.documentElement).getPropertyValue(n).trim();}
+
+// ═══════════════════════════════════════════════════════════════
+// ── LAYOUT BUILDERS ───────────────────────────────────────────
+function makeLayout(W,H){
+  const cx=W/2,cy=H/2,sm=W<500;
+  const sh=sm?.72:1;
+  return{
+    legit:  {x:Math.max(34,W*.06),y:cy-58*sh,label:'Legit\nSrc'},
+    attack: {x:Math.max(34,W*.06),y:cy+58*sh,label:'Attack\nSrc'},
+    ingress:{x:W*.20,y:cy,label:'Ingress\nRouter'},
+    monitor:{x:W*.20,y:cy-90*sh,label:'Traffic\nMonitor'},
+    ctrl:   {x:cx,y:sm?24:28,label:'AALB Ctrl'},
+    fw:     {x:W*.46,y:cy-72*sh,label:'FW VNF'},
+    rf:     {x:W*.52,y:cy,label:'RF VNF'},
+    lb:     {x:W*.46,y:cy+72*sh,label:'LB VNF'},
+    n:Array.from({length:8},(_,i)=>{
+      const ang=-Math.PI/2+(i/8)*2*Math.PI;
+      return{x:W*.79+Math.cos(ang)*55*sh,y:cy+Math.sin(ang)*75*sh};
+    }),
+    small:sm,
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── DRAW HELPERS (shared) ─────────────────────────────────────
+function circleNode(ctx,x,y,r,fill,stroke,glow,label,active){
+  ctx.save();
+  if(active){ctx.shadowColor=glow||stroke;ctx.shadowBlur=16;}
+  ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+  ctx.fillStyle=fill;ctx.strokeStyle=stroke;ctx.lineWidth=active?2.5:1.5;
+  ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+  ctx.fillStyle=active?cv('--fg'):cv('--fg2');
+  ctx.font=`bold ${r<14?9:11}px 'JetBrains Mono',monospace`;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  const lines=label.split('\n');
+  if(lines.length===1)ctx.fillText(lines[0],x,y);
+  else{ctx.fillText(lines[0],x,y-6);ctx.fillText(lines[1],x,y+6);}
+  ctx.restore();
+}
+function rectNode(ctx,x,y,w,h,fill,stroke,glow,label,load,active){
+  ctx.save();
+  if(active){ctx.shadowColor=glow||stroke;ctx.shadowBlur=12;}
+  ctx.beginPath();ctx.roundRect(x-w/2,y-h/2,w,h,4);
+  ctx.fillStyle=fill;ctx.strokeStyle=stroke;ctx.lineWidth=1.5;
+  ctx.fill();ctx.stroke();ctx.shadowBlur=0;
+  ctx.fillStyle=active?cv('--fg'):cv('--fg2');
+  ctx.font=`bold 10px 'JetBrains Mono',monospace`;
+  ctx.textAlign='center';ctx.textBaseline='middle';
+  const lines=label.split('\n');
+  if(lines.length===1)ctx.fillText(lines[0],x,y);
+  else{ctx.fillText(lines[0],x,y-5);ctx.fillText(lines[1],x,y+5);}
+  if(load!==undefined){
+    const bw=w-6,bh=3,bx=x-bw/2,by=y+h/2-5;
+    ctx.fillStyle=cv('--surface3');
+    ctx.beginPath();ctx.roundRect(bx,by,bw,bh,2);ctx.fill();
+    const col=load>.8?cv('--red'):load>.5?cv('--yellow'):cv('--green');
+    ctx.fillStyle=col;
+    ctx.beginPath();ctx.roundRect(bx,by,bw*Math.min(1,load),bh,2);ctx.fill();
+  }
+  ctx.restore();
+}
+function arrow(ctx,x1,y1,x2,y2,col,dash,thick){
+  ctx.save();
+  ctx.beginPath();
+  ctx.setLineDash(dash?[5,5]:[]);
+  ctx.moveTo(x1,y1);ctx.lineTo(x2,y2);
+  ctx.strokeStyle=col;ctx.lineWidth=thick||1.2;ctx.globalAlpha=dash?.3:.45;ctx.stroke();
+  if(!dash){
+    const a=Math.atan2(y2-y1,x2-x1);
+    ctx.globalAlpha=.5;ctx.fillStyle=col;ctx.beginPath();
+    ctx.moveTo(x2,y2);
+    ctx.lineTo(x2-7*Math.cos(a-.4),y2-7*Math.sin(a-.4));
+    ctx.lineTo(x2-7*Math.cos(a+.4),y2-7*Math.sin(a+.4));
+    ctx.closePath();ctx.fill();
+  }
+  ctx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── PACKETS ───────────────────────────────────────────────────
+let allPackets={main:[],aalb:[],rr:[],lc:[],orig:[]};
+let pktId=0,spawnAccMain=0;
+const spawnAccQuad={aalb:0,rr:0,lc:0,orig:0};
+
+function makePacketFate(isAtk,method,eta){
+  const key=method==='rr'?'rr_sfc':method==='lc'?'lc_sfc':method==='orig'?'original_aalb':'aalb';
+  // Legit: admitted with the measured admission rate, otherwise rejected (no feasible node)
+  if(!isAtk) return Math.random()<realAt(key).adm?'admitted':'dropped';
+  // Attack: discarded at ingress under K1/K2; admitted under K0 (no attack filter)
+  if(method==='aalb') return S.profile===0?'admitted':'blocked';
+  return 'blocked'; // baselines always run K1 or K2
+}
+
+function buildPath(isAtk,fate,L,method,eta){
+  const src=isAtk?L.attack:L.legit;
+  const dest=L.n[Math.floor(Math.random()*8)];
+  const path=[src];
+  path.push(L.ingress);
+  if(fate==='blocked'){
+    path.push({x:L.ingress.x+22,y:L.ingress.y+(isAtk?15:-15)});
+    return path;
+  }
+  if(fate==='dropped'){
+    // rejected by the controller: no fog node can host the chain within limits
+    path.push({x:L.ingress.x+18,y:L.ingress.y-28});
+    return path;
+  }
+  // admitted: chain depends on method/profile
+  const profile=S.profile;
+  if(method==='aalb'){
+    if(profile>=2)path.push(L.fw);
+    if(profile>=1)path.push(L.rf);
+    path.push(L.lb);
+  } else if(method==='orig'){
+    path.push(L.rf);path.push(L.lb);
+  } else {
+    path.push(L.fw);path.push(L.rf);path.push(L.lb);
+  }
+  path.push(dest);
+  return path;
+}
+
+function spawnFor(key,dt,L,method,eta){
+  spawnAccQuad[key]+=dt;
+  const rate=10;
+  while(spawnAccQuad[key]>1/rate){
+    spawnAccQuad[key]-=1/rate;
+    const isAtk=Math.random()<eta;
+    const fate=makePacketFate(isAtk,method,eta);
+    const path=buildPath(isAtk,fate,L,method,eta);
+    allPackets[key].push({id:pktId++,isAtk,fate,path,progress:0,speed:1/(0.5+Math.random()*.3)});
+  }
+  if(allPackets[key].length>60)allPackets[key].splice(0,allPackets[key].length-60);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── DRAW FULL SCENE (main canvas) ────────────────────────────
+function drawMainScene(){
+  const ctx=mainCtx;
+  const W=mainCanvas.width,H=mainCanvas.height;
+  ctx.clearRect(0,0,W,H);
+  const L=makeLayout(W,H);
+  const profile=S.profile;
+
+  // grid
+  ctx.save();ctx.strokeStyle=cv('--border');ctx.lineWidth=.5;ctx.globalAlpha=.35;
+  for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<H;y+=40){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  ctx.restore();
+
+  // watermark
+  ctx.save();ctx.fillStyle=cv('--border2');ctx.font=`700 36px 'Inter'`;
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.globalAlpha=.12;
+  ctx.fillText(PNAMES[profile],W/2,H/2);ctx.restore();
+
+  // edges
+  arrow(ctx,L.legit.x+20,L.legit.y,L.ingress.x-22,L.ingress.y,cv('--accent'),false,1.5);
+  arrow(ctx,L.attack.x+20,L.attack.y,L.ingress.x-22,L.ingress.y,cv('--red'),false,1.5);
+  arrow(ctx,L.ingress.x,L.ingress.y-24,L.monitor.x,L.monitor.y+20,cv('--yellow'),true);
+  arrow(ctx,L.monitor.x+24,L.monitor.y,L.ctrl.x-12,L.ctrl.y,cv('--yellow'),true);
+  arrow(ctx,L.ctrl.x,L.ctrl.y+14,L.ingress.x,L.ingress.y-24,cv('--red'),true);
+
+  if(profile>=2)arrow(ctx,L.ingress.x+26,L.ingress.y,L.fw.x-22,L.fw.y,cv('--green'),false,1.6);
+  if(profile>=2&&profile>=1)arrow(ctx,L.fw.x+22,L.fw.y,L.rf.x-22,L.rf.y,cv('--green'),false,1.6);
+  if(profile===1)arrow(ctx,L.ingress.x+26,L.ingress.y,L.rf.x-22,L.rf.y,cv('--green'),false,1.6);
+  if(profile>=1)arrow(ctx,L.rf.x+22,L.rf.y,L.lb.x+22,L.lb.y,cv('--green'),false,1.6);
+  if(profile===0)arrow(ctx,L.ingress.x+26,L.ingress.y,L.lb.x-22,L.lb.y,cv('--green'),false,1.6);
+  L.n.forEach((n,i)=>{
+    const col=S.nodeLoad[i]>.8?cv('--red'):S.nodeLoad[i]>.5?cv('--yellow'):cv('--accent');
+    arrow(ctx,L.lb.x+22,L.lb.y,n.x-14,n.y,col,false,.8);
+  });
+
+  // nodes
+  circleNode(ctx,L.legit.x,L.legit.y,20,cv('--surface2'),cv('--accent'),cv('--accent'),L.legit.label,true);
+  circleNode(ctx,L.attack.x,L.attack.y,20,
+    S.eta>.05?`color-mix(in srgb,${cv('--red')} 18%,${cv('--surface2')})`:cv('--surface2'),
+    S.eta>.05?cv('--red'):cv('--fg3'),cv('--red'),L.attack.label,S.eta>.05);
+  rectNode(ctx,L.ingress.x,L.ingress.y,56,40,cv('--surface2'),cv('--accent'),cv('--accent'),'Ingress\nRouter',undefined,true);
+  rectNode(ctx,L.monitor.x,L.monitor.y,56,34,cv('--surface2'),cv('--yellow'),cv('--yellow'),'Traffic\nMonitor',undefined,true);
+  rectNode(ctx,L.ctrl.x,L.ctrl.y,76,30,`color-mix(in srgb,${cv('--red')} 10%,${cv('--surface2')})`,cv('--red'),cv('--red'),'AALB Controller',undefined,true);
+  rectNode(ctx,L.fw.x,L.fw.y,48,32,profile>=2?`color-mix(in srgb,${cv('--k2')} 14%,${cv('--surface2')})`:cv('--surface3'),profile>=2?cv('--k2'):cv('--fg3'),cv('--k2'),'FW VNF',undefined,profile>=2);
+  rectNode(ctx,L.rf.x,L.rf.y,48,32,profile>=1?`color-mix(in srgb,${cv('--k1')} 14%,${cv('--surface2')})`:cv('--surface3'),profile>=1?cv('--k1'):cv('--fg3'),cv('--k1'),'RF VNF',undefined,profile>=1);
+  rectNode(ctx,L.lb.x,L.lb.y,48,32,`color-mix(in srgb,${cv('--k0')} 14%,${cv('--surface2')})`,cv('--k0'),cv('--k0'),'LB VNF',undefined,true);
+  L.n.forEach((n,i)=>{
+    const load=S.nodeLoad[i];
+    const col=load>.8?cv('--red'):load>.5?cv('--yellow'):cv('--purple');
+    rectNode(ctx,n.x,n.y,40,30,`color-mix(in srgb,${col} 10%,${cv('--surface2')})`,col,col,`Fog N${i+1}`,load,load>.2);
+  });
+
+  // label
+  ctx.save();ctx.font=`bold 9px 'JetBrains Mono'`;ctx.fillStyle=cv('--green');ctx.globalAlpha=.8;
+  const chain=profile===2?'⟨FW→RF→LB⟩':profile===1?'⟨RF→LB⟩':'⟨LB⟩';
+  ctx.fillText(`Active: ${chain}`,L.ingress.x+30,L.ingress.y-8);
+  ctx.restore();
+
+  // packets
+  drawPackets(ctx,allPackets.main,'main');
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── QUAD SCENE ───────────────────────────────────────────────
+const QUAD_COLORS={aalb:'--accent',rr:'--yellow',lc:'--orange',orig:'--purple'};
+
+function drawQuad(id){
+  const ctx=quadCtx[id];
+  if(!ctx)return;
+  const c=document.getElementById('qc-'+id);
+  const W=c.width,H=c.height;
+  ctx.clearRect(0,0,W,H);
+  const L=makeLayout(W,H);
+  const acol=cv(QUAD_COLORS[id]);
+  const eta=S.eta;
+  const profile=S.profile;
+  const method=id==='rr'?'rr':id==='lc'?'lc':id==='orig'?'orig':'aalb';
+
+  // subtle bg
+  ctx.save();ctx.strokeStyle=cv('--border');ctx.lineWidth=.4;ctx.globalAlpha=.25;
+  for(let x=0;x<W;x+=30){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<H;y+=30){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+  ctx.restore();
+
+  // edges
+  arrow(ctx,L.legit.x+16,L.legit.y,L.ingress.x-18,L.ingress.y,cv('--accent'),false,1.2);
+  arrow(ctx,L.attack.x+16,L.attack.y,L.ingress.x-18,L.ingress.y,cv('--red'),false,1.2);
+
+  if(method==='aalb'){
+    if(profile>=2)arrow(ctx,L.ingress.x+22,L.ingress.y,L.fw.x-18,L.fw.y,acol,false,1.4);
+    if(profile>=1)arrow(ctx,L.fw.x+18,L.fw.y,L.rf.x-18,L.rf.y,acol,false,1.4);
+    if(profile>=1&&profile<2)arrow(ctx,L.ingress.x+22,L.ingress.y,L.rf.x-18,L.rf.y,acol,false,1.4);
+    if(profile>=1)arrow(ctx,L.rf.x+18,L.rf.y,L.lb.x+18,L.lb.y,acol,false,1.4);
+    if(profile===0)arrow(ctx,L.ingress.x+22,L.ingress.y,L.lb.x-18,L.lb.y,acol,false,1.4);
+  } else if(method==='orig'){
+    arrow(ctx,L.ingress.x+22,L.ingress.y,L.rf.x-18,L.rf.y,acol,false,1.4);
+    arrow(ctx,L.rf.x+18,L.rf.y,L.lb.x+18,L.lb.y,acol,false,1.4);
+  } else {
+    arrow(ctx,L.ingress.x+22,L.ingress.y,L.fw.x-18,L.fw.y,acol,false,1.4);
+    arrow(ctx,L.fw.x+18,L.fw.y,L.rf.x-18,L.rf.y,acol,false,1.4);
+    arrow(ctx,L.rf.x+18,L.rf.y,L.lb.x+18,L.lb.y,acol,false,1.4);
+  }
+  L.n.slice(0,6).forEach(n=>arrow(ctx,L.lb.x+18,L.lb.y,n.x-12,n.y,acol,false,.7));
+
+  // nodes
+  const sm=L.small;
+  circleNode(ctx,L.legit.x,L.legit.y,sm?14:16,cv('--surface2'),cv('--accent'),cv('--accent'),'Legit',true);
+  circleNode(ctx,L.attack.x,L.attack.y,sm?14:16,
+    eta>.05?`color-mix(in srgb,${cv('--red')} 15%,${cv('--surface2')})`:cv('--surface2'),
+    eta>.05?cv('--red'):cv('--fg3'),cv('--red'),'Atk',eta>.05);
+  rectNode(ctx,L.ingress.x,L.ingress.y,sm?42:48,sm?28:32,cv('--surface2'),cv('--accent'),cv('--accent'),'Ingress',undefined,true);
+
+  if(method==='aalb'){
+    rectNode(ctx,L.fw.x,L.fw.y,42,28,profile>=2?`color-mix(in srgb,${cv('--k2')} 14%,${cv('--surface2')})`:cv('--surface3'),profile>=2?cv('--k2'):cv('--fg3'),cv('--k2'),'FW VNF',undefined,profile>=2);
+    rectNode(ctx,L.rf.x,L.rf.y,42,28,profile>=1?`color-mix(in srgb,${cv('--k1')} 14%,${cv('--surface2')})`:cv('--surface3'),profile>=1?cv('--k1'):cv('--fg3'),cv('--k1'),'RF VNF',undefined,profile>=1);
+    rectNode(ctx,L.lb.x,L.lb.y,42,28,`color-mix(in srgb,${acol} 14%,${cv('--surface2')})`,acol,acol,'LB VNF',undefined,true);
+  } else if(method==='orig'){
+    rectNode(ctx,L.rf.x,L.rf.y,42,28,`color-mix(in srgb,${acol} 14%,${cv('--surface2')})`,acol,acol,'RF VNF',undefined,true);
+    rectNode(ctx,L.lb.x,L.lb.y,42,28,`color-mix(in srgb,${acol} 14%,${cv('--surface2')})`,acol,acol,'LB VNF',undefined,true);
+  } else {
+    rectNode(ctx,L.fw.x,L.fw.y,42,28,`color-mix(in srgb,${acol} 14%,${cv('--surface2')})`,acol,acol,'FW VNF',undefined,true);
+    rectNode(ctx,L.rf.x,L.rf.y,42,28,`color-mix(in srgb,${acol} 14%,${cv('--surface2')})`,acol,acol,'RF VNF',undefined,true);
+    rectNode(ctx,L.lb.x,L.lb.y,42,28,`color-mix(in srgb,${acol} 14%,${cv('--surface2')})`,acol,acol,'LB VNF',undefined,true);
+  }
+  // fog nodes (6) — load animated around the method's measured CPU utilization
+  const qkey=method==='rr'?'rr_sfc':method==='lc'?'lc_sfc':method==='orig'?'original_aalb':'aalb';
+  L.n.slice(0,6).forEach((n,i)=>{
+    const load=Math.max(0,Math.min(1,realAt(qkey).cpu/100+Math.sin(S.t*1.2+i)*.08));
+    const col=load>.8?cv('--red'):load>.5?cv('--yellow'):acol;
+    rectNode(ctx,n.x,n.y,sm?32:36,sm?22:24,`color-mix(in srgb,${col} 10%,${cv('--surface2')})`,col,col,`N${i+1}`,load,load>.3);
+  });
+
+  drawPackets(ctx,allPackets[id],method);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── DRAW PACKETS ─────────────────────────────────────────────
+function drawPackets(ctx,pkts,method){
+  pkts.forEach(p=>{
+    if(p.path.length<2)return;
+    const segs=p.path.length-1;
+    const pos=p.progress*segs;
+    const seg=Math.min(Math.floor(pos),segs-1);
+    const frac=pos-seg;
+    const a=p.path[seg],b=p.path[seg+1];
+    const x=a.x+(b.x-a.x)*frac,y=a.y+(b.y-a.y)*frac;
+    const col=p.isAtk?cv('--red'):cv('--accent');
+    const r=p.isAtk?4:3;
+    ctx.save();
+    ctx.beginPath();ctx.arc(x,y,r,0,Math.PI*2);
+    ctx.fillStyle=col;ctx.shadowColor=col;ctx.shadowBlur=8;ctx.fill();
+    if(p.fate==='blocked'&&p.progress>.65){
+      ctx.shadowBlur=0;ctx.strokeStyle=col;ctx.lineWidth=1.5;ctx.globalAlpha=.85;
+      ctx.beginPath();ctx.moveTo(x-4,y-4);ctx.lineTo(x+4,y+4);ctx.moveTo(x+4,y-4);ctx.lineTo(x-4,y+4);ctx.stroke();
+      ctx.fillStyle=col;ctx.font=`bold 9px 'Inter'`;ctx.textAlign='center';ctx.textBaseline='bottom';
+      ctx.fillText('BLOCKED',x,y-6);
+    }
+    if(p.fate==='dropped'&&p.progress>.7){
+      ctx.shadowBlur=0;ctx.strokeStyle=cv('--orange');ctx.lineWidth=1.5;ctx.globalAlpha=.8;
+      ctx.beginPath();ctx.arc(x,y,5,0,Math.PI*2);ctx.stroke();
+      ctx.fillStyle=cv('--orange');ctx.font=`bold 9px 'Inter'`;ctx.textAlign='center';ctx.textBaseline='bottom';
+      ctx.fillText('REJECTED',x,y-8);
+    }
+    ctx.restore();
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── SPARKLINE ────────────────────────────────────────────────
+function drawSparkline(){
+  const W=spkEl.width,H=spkEl.height;
+  spkCtx.clearRect(0,0,W,H);
+  const data=S.delayHist.slice(-80);
+  if(data.length<2)return;
+  const min=0,max=22,acol=cv('--accent'),fg3c=cv('--fg3');
+  [5,10,15,20].forEach(v=>{
+    const y=H-((v-min)/(max-min))*H;
+    spkCtx.save();spkCtx.beginPath();spkCtx.moveTo(0,y);spkCtx.lineTo(W,y);
+    spkCtx.strokeStyle=cv('--border');spkCtx.lineWidth=.7;spkCtx.stroke();
+    spkCtx.fillStyle=fg3c;spkCtx.font=`8px 'JetBrains Mono'`;spkCtx.fillText(v+'ms',2,y-1);
+    spkCtx.restore();
+  });
+  const pts=data.map((v,i)=>({x:(i/(data.length-1))*W,y:H-((Math.min(v,max)-min)/(max-min))*H}));
+  const grad=spkCtx.createLinearGradient(0,0,0,H);
+  grad.addColorStop(0,acol+'55');grad.addColorStop(1,acol+'00');
+  spkCtx.save();
+  spkCtx.beginPath();spkCtx.moveTo(pts[0].x,H);
+  pts.forEach(p=>spkCtx.lineTo(p.x,p.y));
+  spkCtx.lineTo(pts[pts.length-1].x,H);spkCtx.closePath();
+  spkCtx.fillStyle=grad;spkCtx.fill();
+  spkCtx.beginPath();pts.forEach((p,i)=>i?spkCtx.lineTo(p.x,p.y):spkCtx.moveTo(p.x,p.y));
+  spkCtx.strokeStyle=acol;spkCtx.lineWidth=1.5;spkCtx.stroke();
+  const last=pts[pts.length-1];
+  spkCtx.beginPath();spkCtx.arc(last.x,last.y,3,0,Math.PI*2);spkCtx.fillStyle=acol;spkCtx.fill();
+  spkCtx.restore();
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── NODE LOADS ────────────────────────────────────────────────
+function initNodeLoads(){
+  const c=document.getElementById('node-loads');
+  c.innerHTML='';
+  for(let i=0;i<8;i++){
+    const row=document.createElement('div');row.className='node-load-row';
+    row.innerHTML=`<span class="nlabel">N-${i+1}</span>`+
+      `<div class="load-track"><div class="load-fill" id="nld-${i}"></div></div>`+
+      `<span class="npct" id="npct-${i}">0%</span>`;
+    c.appendChild(row);
+  }
+}
+function renderNodeLoads(){
+  for(let i=0;i<8;i++){
+    const pct=Math.round(S.nodeLoad[i]*100);
+    const col=S.nodeLoad[i]>.8?'var(--red)':S.nodeLoad[i]>.5?'var(--yellow)':'var(--green)';
+    const f=document.getElementById(`nld-${i}`);
+    if(f){f.style.width=pct+'%';f.style.background=col;}
+    const p=document.getElementById(`npct-${i}`);
+    if(p)p.textContent=pct+'%';
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── COMPARISON TABLE (real data) ─────────────────────────────
+function updateCmpTable(eta){
+  const tbody=document.getElementById('cmp-tbody');
+  const rowsF=[
+    {key:'aalb',name:'AALB ★',color:'--accent'},
+    {key:'original_aalb',name:'Orig AALB',color:'--purple'},
+    {key:'rr_sfc',name:'RR-SFC',color:'--yellow'},
+    {key:'lc_sfc',name:'LC-SFC',color:'--orange'},
+  ];
+  tbody.innerHTML='';
+  rowsF.forEach(r=>{
+    const v=realAt(r.key);
+    const tr=document.createElement('tr');
+    tr.className=r.key==='aalb'?'row-aalb':'row-other';
+    const admColor=v.adm>0.6?cv('--green'):v.adm>0.35?cv('--yellow'):cv('--red');
+    const delayColor=v.delay<13?cv('--green'):v.delay<18?cv('--yellow'):cv('--orange');
+    tr.innerHTML=`<td style="color:${cv(r.color)};font-weight:700">${r.name}</td>`+
+      `<td style="color:${admColor}">${(v.adm*100).toFixed(1)}<span style="color:var(--fg3);font-size:9px">%</span></td>`+
+      `<td style="color:${delayColor}">${v.delay.toFixed(1)}<span style="color:var(--fg3);font-size:9px"> ms</span></td>`+
+      `<td>${v.cpu.toFixed(0)}<span style="color:var(--fg3);font-size:9px">%</span></td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── QUAD STATS + SCOREBOARD ───────────────────────────────────
+function updateQuadStats(eta){
+  const qmap={aalb:'aalb',rr:'rr_sfc',lc:'lc_sfc',orig:'original_aalb'};
+  const prof=S.profile;
+  QUAD_IDS.forEach(id=>{
+    const d=realAt(qmap[id]);
+    document.getElementById(`qs-delay-${id}`).textContent=d.delay.toFixed(1);
+    document.getElementById(`qs-sr-${id}`).textContent=(d.adm*100).toFixed(0)+'%';
+    document.getElementById(`qs-blk-${id}`).textContent=(id==='aalb'&&prof===0?0:100)+'%';
+    document.getElementById(`qs-drp-${id}`).textContent=d.cpu.toFixed(0)+'%';
+  });
+  const qbadge=document.getElementById('qbadge-aalb');
+  const qcols=[cv('--k0'),cv('--k1'),cv('--k2')];
+  qbadge.textContent=PNAMES[prof];qbadge.style.color=qcols[prof];qbadge.style.borderColor=qcols[prof];
+  const ranked=[
+    {name:'AALB',k:'aalb',col:cv('--accent')},
+    {name:'Orig AALB',k:'original_aalb',col:cv('--purple')},
+    {name:'RR-SFC',k:'rr_sfc',col:cv('--yellow')},
+    {name:'LC-SFC',k:'lc_sfc',col:cv('--orange')},
+  ].map(m=>({...m,...realAt(m.k)})).sort((a,b)=>b.adm-a.adm);
+  const sbRowsF=document.getElementById('sb-rows');
+  sbRowsF.innerHTML='';
+  ranked.forEach((m,i)=>{
+    const div=document.createElement('div');
+    div.className='sb-row'+(i===0?' winner':'');
+    div.innerHTML=`<span class="sb-rank">${i+1}</span>`+
+      `<span class="sb-name" style="color:${m.col}">${m.name}</span>`+
+      `<span class="sb-sr">${(m.adm*100).toFixed(1)}%</span>`+
+      `<span class="sb-delay" style="margin-left:4px;">${m.delay.toFixed(1)}ms</span>`;
+    sbRowsF.appendChild(div);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── PACKET FEED ───────────────────────────────────────────────
+let feedSeq=0,feedAcc=0;
+function pushFeed(isAtk,fate,delay,destIdx){
+  const list=document.getElementById('feed-list');
+  if(!list||!document.getElementById('feed-wrap').classList.contains('open'))return;
+  const id=++feedSeq;
+  const src=isAtk?'DDoS-Src':`Host-${(id%12)+1}`;
+  const chain=S.profile===2?'FW→RF→LB':S.profile===1?'RF→LB':'LB';
+  const pathStr=fate==='blocked'?'Ingress ⟶ ✗ BLOCKED':
+    fate==='dropped'?'Ingress ⟶ ✗ REJECTED (no feasible node)':
+    `${chain} ⟶ Node-${destIdx+1}`;
+  const fateStr=fate==='dropped'?'REJECTED':fate.toUpperCase();
+  const row=document.createElement('div');
+  row.className=`feed-row f-${isAtk?'attack':'legit'}`;
+  row.innerHTML=`<span class="f-id">#${id}</span>`+
+    `<span class="f-src">${src}</span>`+
+    `<span class="f-type ${isAtk?'attack':'legit'}">${isAtk?'ATTACK':'LEGIT'}</span>`+
+    `<span style="color:var(--fg2);font-size:10px">${pathStr}</span>`+
+    `<span class="f-fate ${fate}">${fateStr}</span>`+
+    `<span class="f-delay">${fate==='admitted'?delay.toFixed(1)+'ms':'—'}</span>`;
+  list.insertBefore(row,list.firstChild);
+  while(list.children.length>50)list.removeChild(list.lastChild);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── SIMULATION TICK ───────────────────────────────────────────
+let tickAcc=0;
+function tick(dt){
+  S.t+=dt;
+
+  // ── eta(t) from scenario ──
+  const scen=S.scenario;
+  if(scen==='benign'){S.eta=0;}
+  else if(scen==='attack'){S.eta=0.75;}
+  else{
+    let eta=DEMO_PHASES[0].eta;
+    for(let i=DEMO_PHASES.length-1;i>=0;i--){if(S.t>=DEMO_PHASES[i].t){eta=DEMO_PHASES[i].eta;break;}}
+    S.eta=eta;
+    let ph=0;
+    for(let i=DEMO_PHASES.length-1;i>=0;i--){if(S.t>=DEMO_PHASES[i].t){ph=i;break;}}
+    if(ph!==S.lastPhase){S.lastPhase=ph;updatePhaseUI(ph);}
+  }
+
+  // ── Profile logic with hysteresis ──
+  const want=S.eta>=TAU2?2:S.eta>=TAU1?1:0;
+  if(want>S.profile){S.profile=want;S.hysteresis=0;S.hysteresisActive=false;}
+  else if(want<S.profile){
+    if(!S.hysteresisActive){S.hysteresisActive=true;S.hysteresis=TAU_H;}
+    S.hysteresis-=dt;
+    if(S.hysteresis<=0){S.hysteresis=0;S.hysteresisActive=false;S.profile=want;}
+  } else {if(!S.hysteresisActive)S.hysteresis=0;}
+
+  // ── Metrics (every 0.5s) from REAL DATA ──
+  tickAcc+=dt;
+  if(tickAcc>=0.5){
+    tickAcc=0;
+    const rd=realAt('aalb');
+    const delay=rd.delay+(Math.random()-.5)*.4; // tiny jitter
+    S.delayHist.push(+delay.toFixed(2));
+    if(S.delayHist.length>120)S.delayHist.shift();
+
+    // visual burst per 0.5 s, split by η(t); legit admission uses the measured rate at the selected λ
+    const burst=75;
+    const numLeg=Math.round(burst*(1-S.eta));
+    const numAtk=burst-numLeg;
+    const sr=rd.adm;
+    const numAdm=Math.round(numLeg*sr);
+    const numDrp=numLeg-numAdm;
+    const numBlk=S.profile>=1?numAtk:0;
+    const numThr=S.profile>=1?0:numAtk; // attack passed under K0
+    S.admitted+=numAdm;S.blocked+=numBlk;S.throttled+=numThr;S.dropped+=numDrp;S.total+=burst;
+
+    // UI
+    document.getElementById('m-delay').textContent=delay.toFixed(1);
+    document.getElementById('m-sr').textContent=(sr*100).toFixed(0)+'%';
+    document.getElementById('m-adm').textContent=S.admitted;
+    document.getElementById('m-blk').textContent=S.blocked;
+    document.getElementById('m-thr').textContent=S.throttled;
+    document.getElementById('m-drp').textContent=S.dropped;
+    drawSparkline();
+    renderNodeLoads();
+    updateCmpTable(S.eta);
+    updateQuadStats(S.eta);
+  }
+
+  // ── Node loads ──
+  for(let i=0;i<8;i++){
+    const target=realAt('aalb').cpu/100+Math.sin(S.t*0.8+i*1.1)*.07;
+    S.nodeLoad[i]+=(target-S.nodeLoad[i])*0.04;
+    S.nodeLoad[i]=Math.max(0,Math.min(1,S.nodeLoad[i]));
+  }
+
+  // ── Feed ──
+  feedAcc+=dt;
+  const frate=4+Math.round(S.eta*8);
+  if(feedAcc>1/frate){
+    feedAcc=0;
+    const isAtk=Math.random()<S.eta;
+    const fate=makePacketFate(isAtk,'aalb',S.eta);
+    const rd2=realAt('aalb');
+    pushFeed(isAtk,fate,rd2.delay+Math.random()*1.2,Math.floor(Math.random()*8));
+  }
+
+  // ── UI updates ──
+  const etaFill=document.getElementById('eta-fill');
+  if(etaFill){
+    etaFill.style.width=(S.eta*100)+'%';
+    etaFill.style.background=S.eta>=TAU2?cv('--red'):S.eta>=TAU1?cv('--yellow'):cv('--green');
+  }
+  document.getElementById('eta-val').textContent=S.eta.toFixed(2);
+
+  const pb=document.getElementById('profile-badge');
+  const pl=document.getElementById('profile-lbl');
+  const pcols=[cv('--k0'),cv('--k1'),cv('--k2')];
+  const pc=pcols[S.profile];
+  if(pb){pb.style.color=pc;pb.style.borderColor=pc;pb.querySelector('.dot').style.background=pc;}
+  if(pl)pl.textContent=PNAMES[S.profile];
+
+  const chain=S.profile===2?'⟨FW→RF→LB⟩':S.profile===1?'⟨RF→LB⟩':'⟨LB⟩';
+  document.getElementById('chain-lbl').textContent=`Active chain: ${chain}`;
+
+  const phase=S.lastPhase>=0?DEMO_PHASES[S.lastPhase].phase:'';
+  document.getElementById('hdr-time2').textContent=`t = ${S.t.toFixed(1)} s · ${phase}`;
+
+  const ap=document.getElementById('attack-phase');
+  if(ap)ap.style.opacity=S.eta>TAU1?'1':'0';
+}
+
+function updatePhaseUI(ph){
+  document.getElementById('attack-phase').textContent=DEMO_PHASES[ph].phase;
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── RAF LOOP ─────────────────────────────────────────────────
+let rafId=null;
+function loop(ts){
+  if(!S.running)return;
+  const dt=S.lastFrameTs?Math.min((ts-S.lastFrameTs)/1000,.1):0;
+  S.lastFrameTs=ts;
+
+  // ── spawn + advance packets ──
+  const mainL=makeLayout(mainCanvas.width,mainCanvas.height);
+  spawnAccMain+=dt;
+  const mainRate=12;
+  while(spawnAccMain>1/mainRate){
+    spawnAccMain-=1/mainRate;
+    const isAtk=Math.random()<S.eta;
+    const fate=makePacketFate(isAtk,'aalb',S.eta);
+    const path=buildPath(isAtk,fate,mainL,'aalb',S.eta);
+    allPackets.main.push({id:pktId++,isAtk,fate,path,progress:0,speed:1/(0.5+Math.random()*.35)});
+  }
+  allPackets.main.forEach(p=>{p.progress=Math.min(1,p.progress+p.speed*dt);});
+  allPackets.main=allPackets.main.filter(p=>p.progress<.99);
+
+  // quads
+  QUAD_IDS.forEach(id=>{
+    const qc=document.getElementById('qc-'+id);
+    const L=makeLayout(qc.width,qc.height);
+    const method=id==='rr'?'rr':id==='lc'?'lc':id==='orig'?'orig':'aalb';
+    spawnFor(id,dt,L,method,S.eta);
+    allPackets[id].forEach(p=>{p.progress=Math.min(1,p.progress+p.speed*dt);});
+    allPackets[id]=allPackets[id].filter(p=>p.progress<.99);
+  });
+
+  tick(dt);
+  drawMainScene();
+  QUAD_IDS.forEach(id=>drawQuad(id));
+  rafId=requestAnimationFrame(loop);
+}
+
+// ═══════════════════════════════════════════════════════════════
+// ── CONTROLS ─────────────────────────────────────────────────
+function simStart(){
+  if(!S.running){S.running=true;S.lastFrameTs=null;rafId=requestAnimationFrame(loop);}
+}
+function simPause(){S.running=false;S.lastFrameTs=null;}
+function simReset(){
+  S.running=false;if(rafId)cancelAnimationFrame(rafId);
+  allPackets={main:[],aalb:[],rr:[],lc:[],orig:[]};
+  S=newState();S.scenario=document.getElementById('scen-sel').value;
+  ['m-delay','m-sr'].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent='—';});
+  ['m-adm','m-blk','m-thr','m-drp'].forEach(id=>{const e=document.getElementById(id);if(e)e.textContent='0';});
+  const fl=document.getElementById('feed-list');if(fl)fl.innerHTML='';
+  renderNodeLoads();
+  updateCmpTable(0);updateQuadStats(0);
+  drawMainScene();drawSparkline();
+  QUAD_IDS.forEach(id=>drawQuad(id));
+}
+
+function switchTab(t){
+  document.getElementById('view-single').classList.toggle('active',t==='single');
+  document.getElementById('view-compare').classList.toggle('active',t==='compare');
+  document.getElementById('tab-single').classList.toggle('active',t==='single');
+  document.getElementById('tab-compare').classList.toggle('active',t==='compare');
+  setTimeout(()=>{
+    resizeMain();QUAD_IDS.forEach(id=>resizeQuad(id));
+    drawMainScene();QUAD_IDS.forEach(id=>drawQuad(id));
+  },50);
+}
+
+let feedOpen=false;
+function toggleFeed(){
+  feedOpen=!feedOpen;
+  const fw=document.getElementById('feed-wrap');
+  fw.classList.toggle('open',feedOpen);
+  const btn=document.getElementById('feed-toggle');
+  if(btn)btn.textContent=feedOpen?'▲ Hide Packet Feed':'▼ Show Packet Feed';
+}
+
+document.getElementById('scen-sel').onchange=e=>{S.scenario=e.target.value;};
+
+// ═══════════════════════════════════════════════════════════════
+// ── INIT ─────────────────────────────────────────────────────
+initCanvases();
+initNodeLoads();
+updateCmpTable(0);
+updateQuadStats(0);
+drawMainScene();
+drawSparkline();
+QUAD_IDS.forEach(id=>drawQuad(id));
+</script>
+
+</body>
+</html>
